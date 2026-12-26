@@ -1,0 +1,1 @@
+Slides can be zoomed with two fingers, in the reading view and in the slide show.
