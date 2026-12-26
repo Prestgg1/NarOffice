@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -112,11 +113,13 @@ import io.github.Prestgg.naroffice.ui.common.FormatBar
 import io.github.Prestgg.naroffice.ui.common.Images
 import io.github.Prestgg.naroffice.ui.common.MenuAction
 import io.github.Prestgg.naroffice.ui.common.NarIcons
+import io.github.Prestgg.naroffice.ui.common.PinchZoomState
 import io.github.Prestgg.naroffice.ui.common.TextStyles
 import io.github.Prestgg.naroffice.ui.common.ToolDivider
 import io.github.Prestgg.naroffice.ui.common.ToolDropdown
 import io.github.Prestgg.naroffice.ui.common.ToolIcon
 import io.github.Prestgg.naroffice.ui.common.ToolText
+import io.github.Prestgg.naroffice.ui.common.pinchZoom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -290,7 +293,13 @@ fun PptxEditor(
                 contentPadding = PaddingValues(0.dp),
                 key = { it },
             ) { page ->
-                BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                val zoom = remember(editing) { PinchZoomState() }
+                LaunchedEffect(pager.settledPage) { if (pager.settledPage != page) zoom.reset() }
+                BoxWithConstraints(
+                    // While editing, drags belong to the shapes on the slide.
+                    Modifier.fillMaxSize().then(if (editing) Modifier else Modifier.pinchZoom(zoom)).padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     val (sw, sh) = doc.slideSize
                     val aspect = sw.toFloat() / sh
                     val w = if (maxWidth / maxHeight > aspect) maxHeight * aspect else maxWidth
@@ -309,7 +318,11 @@ fun PptxEditor(
                                 },
                             )
                         } else {
-                            SlideImage(doc, view, Modifier.width(w).aspectRatio(aspect).border(0.5.dp, Color(0x33000000)))
+                            SlideImage(
+                                doc, view,
+                                Modifier.width(w).aspectRatio(aspect).onSizeChanged { zoom.content = it }
+                                    .border(0.5.dp, Color(0x33000000)),
+                            )
                         }
                     }
                 }
@@ -677,7 +690,7 @@ private fun Thumbnails(
     }
 }
 
-/** Full-screen slide show: tap or swipe to move, back to leave. */
+/** Full-screen slide show: tap or swipe to move, pinch to zoom, back to leave. */
 @Composable
 private fun PresentationMode(doc: PptxDocument, start: Int, tick: Int, onExit: (Int) -> Unit) {
     val visible = remember(tick) { (0 until doc.slideCount).filter { runCatching { !doc.slide(it).hidden }.getOrDefault(true) } }
@@ -708,6 +721,8 @@ private fun PresentationMode(doc: PptxDocument, start: Int, tick: Int, onExit: (
             return@Box
         }
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { visible[it] }) { page ->
+            val zoom = remember { PinchZoomState() }
+            LaunchedEffect(pager.settledPage) { if (pager.settledPage != page) zoom.reset() }
             BoxWithConstraints(
                 Modifier.fillMaxSize().pointerInput(page) {
                     detectTapGestures { p ->
@@ -717,14 +732,14 @@ private fun PresentationMode(doc: PptxDocument, start: Int, tick: Int, onExit: (
                             } else if (page > 0) pager.animateScrollToPage(page - 1)
                         }
                     }
-                },
+                }.pinchZoom(zoom),
                 contentAlignment = Alignment.Center,
             ) {
                 val (sw, sh) = doc.slideSize
                 val aspect = sw.toFloat() / sh
                 val w = if (maxWidth / maxHeight > aspect) maxHeight * aspect else maxWidth
                 val v = remember(page, tick) { runCatching { doc.slide(visible[page]) }.getOrNull() }
-                if (v != null) SlideImage(doc, v, Modifier.width(w).aspectRatio(aspect))
+                if (v != null) SlideImage(doc, v, Modifier.width(w).aspectRatio(aspect).onSizeChanged { zoom.content = it })
             }
         }
         Text(
